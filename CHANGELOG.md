@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-03)
+
+- Select as many videos as you like: the menu no longer disappears when more than 15 are selected, and they are done one after another with one summary at the end.
+- Progress while you wait: a batch shows a notification with a progress bar.
+- Show in folder: click the "done" notification (or its button) to see the new audio file, even later from the notification centre. Notifications are now named "Extract Audio".
+- Clearer problems: Extract Audio's own window lists any videos that didn't work and why, without the Windows error sound.
+- General performance and stability improvements.
+
 ## 0.2.0 (2026-12-03)
 
 - FFmpeg included: nothing extra to download or install.

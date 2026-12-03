@@ -4,9 +4,13 @@ Windows Explorer right-click menu that saves a video's sound as its own file. Po
 scripts plus a tiny C# launcher, with a bundled slim FFmpeg. Details: `docs/DEVELOPING.md`.
 Where the work stands: `PROJECT.md`.
 
-- `ExtractAudio.ps1`: does the extraction (the only file that runs on each click).
-- `Install.ps1` / `Uninstall.ps1`: per-user install to `%LOCALAPPDATA%\ExtractAudioMenu` + HKCU menu keys.
-- `ExtractAudioLauncher.cs`: compiled at install time; starts the script without a window.
+- `ExtractAudio.ps1`: does the extraction, one video after another, one summary at the end.
+- `ExtractAudioLauncher.cs`: compiled at install time; gathers all selected videos (Explorer starts
+  one launcher per file) and starts the script once, without a window. `Show` handles the
+  notification click.
+- `ExtractAudioDialog.cs`: the app's own dialog (loaded with Add-Type only when needed). `icon.png`.
+- `Install.ps1` / `Uninstall.ps1`: per-user install to `%LOCALAPPDATA%\ExtractAudioMenu`; registry
+  work in `MenuRegistry.ps1` (the video-type list lives only in Install.ps1).
 - `ffmpeg/`: slim FFmpeg from `tools/build-ffmpeg.sh` (exe not in git).
 - Version: `VERSION` (one place); `CHANGELOG.md` per release.
 
@@ -16,5 +20,7 @@ Rules that break things when missed:
 - Don't run `Install.ps1`/`Uninstall.ps1` to test: they change Ali's real registry and install.
 - Output files must be claimed with `New-OutputFile` (CreateNew) before FFmpeg writes; only ever
   delete a file this run created.
+- No Windows message box or `alert`-style popups: problems go to `ExtractAudioDialog.cs`.
+- The launcher and dialog are C# 5 (the compiler that ships with Windows): no `$""` or `?.`.
 - If a menu video type or a sound type is added, update `tools/build-ffmpeg.sh` lists and
   `tools/test.ps1` samples together.

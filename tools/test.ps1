@@ -8,8 +8,13 @@
 
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -Only clash
+
+  The registry group works only under HKCU\Software\ExtractAudioTests (made and removed by the
+  test), never the real menu keys. The dialog group draws the dialog into PNG files in
+  %TEMP%\ExtractAudioTests\dialog without showing a window.
 #>
 param([string]$Only = '', [switch]$NewSamples)
+# Groups: formats, errors, names, clash, batch, launcher, registry, dialog
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -34,6 +39,10 @@ function New-TestDir([string]$Name) {
     if (Test-Path $d) { Remove-Item $d -Recurse -Force }
     New-Item -ItemType Directory -Force $d | Out-Null
     return $d
+}
+function Invoke-Batch([string]$Mode, [string[]]$Files, [string]$ListPath) {
+    [System.IO.File]::WriteAllLines($ListPath, $Files, (New-Object System.Text.UTF8Encoding($false)))
+    return @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script -Mode $Mode -ListFile $ListPath)
 }
 function Invoke-Extract([string]$Mode, [string]$File) {
     return (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script -Mode $Mode -Path $File) -join ' '
@@ -151,13 +160,14 @@ if (Should-Run 'errors') {
     $d = New-TestDir 'errors-noaudio'
     Copy-Item (Join-Path $Samples 'mkv_noaudio.mkv') $d
     $msg = Invoke-Extract 'Original' (Join-Path $d 'mkv_noaudio.mkv')
-    Assert ($msg -like 'ERROR: This video has no audio track*') "no audio -> message: $msg"
+    Assert ($msg -like "ERROR: Couldn't extract the audio | mkv_noaudio.mkv: This video has no audio track.*") "no audio -> message: $msg"
     Assert ((Get-Outputs $d 'mkv_noaudio.mkv').Count -eq 0) 'no audio -> left a file behind'
 
     $d = New-TestDir 'errors-broken'
     Set-Content -LiteralPath (Join-Path $d 'broken.mp4') -Value 'this is not a video'
     $msg = Invoke-Extract 'Mp3' (Join-Path $d 'broken.mp4')
-    Assert ($msg -like 'ERROR: Could not read this file*') "broken file -> message: $msg"
+    Assert ($msg -like "ERROR: Couldn't extract the audio | broken.mp4: Couldn't read this file*") "broken file -> message: $msg"
+    Assert ($msg -notlike "*$d*") "broken file -> the detail repeats the full path: $msg"
     Assert ((Get-Outputs $d 'broken.mp4').Count -eq 0) 'broken file -> left a file behind'
 }
 
@@ -201,37 +211,163 @@ if (Should-Run 'clash') {
     Assert (($m4as.Count -eq 2) -and ($good.Count -eq 2)) "same video twice -> $($m4as.Count) file(s), $($good.Count) complete"
 }
 
+# ---------- batch: several videos in one run, one summary (audit finding 5) ----------
+if (Should-Run 'batch') {
+    Write-Host 'batch: a list of videos is done in one run with one summary'
+    $d = New-TestDir 'batch-mixed'
+    Copy-Item (Join-Path $Samples 'interview.mp4'), (Join-Path $Samples 'interview.mov'), (Join-Path $Samples 'mkv_noaudio.mkv'), (Join-Path $Samples 'mov_adpcm.mov') $d
+    $files = @('interview.mp4', 'interview.mov', 'mkv_noaudio.mkv', 'mov_adpcm.mov', 'gone.mp4') | ForEach-Object { Join-Path $d $_ }
+    $list = Join-Path $Work 'run\batch-list.txt'
+    $out = Invoke-Batch 'Original' $files $list
+    $summary = @($out | Where-Object { $_ -like 'DONE:*' -or $_ -like 'ERROR:*' })
+    Assert ($summary.Count -eq 1) "mixed batch -> $($summary.Count) summaries (expected 1): $($out -join ' / ')"
+    Assert ($summary[0] -like "ERROR: Couldn't extract the audio from 2 of 5 videos | The other 3 were saved next to their videos. 1 saved as FLAC (lossless).*") "mixed batch -> summary: $($summary[0])"
+    Assert ($summary[0] -like '*mkv_noaudio.mkv: This video has no audio track.*' -and $summary[0] -like '*gone.mp4: This file no longer exists.*') "mixed batch -> failures not named: $($summary[0])"
+    Assert (@($out | Where-Object { $_ -like 'FILE OK:*' }).Count -eq 3) "mixed batch -> expected 3 FILE OK lines: $($out -join ' / ')"
+    Assert ((Test-Path -LiteralPath (Join-Path $d 'interview.m4a')) -and (Test-Path -LiteralPath (Join-Path $d 'interview.wav')) -and (Test-Path -LiteralPath (Join-Path $d 'mov_adpcm.flac'))) 'mixed batch -> missing outputs'
+    Assert (@(Get-ChildItem -LiteralPath $d -File).Count -eq 7) "mixed batch -> expected 4 videos + 3 audio files, found $(@(Get-ChildItem -LiteralPath $d -File).Count)"
+    Assert (-not (Test-Path -LiteralPath $list)) 'mixed batch -> list file was not deleted'
+
+    $d = New-TestDir 'batch-ok'
+    foreach ($n in 1..4) { Copy-Item (Join-Path $Samples 'mp4_aac.mp4') (Join-Path $d "clip$n.mp4") }
+    $out = Invoke-Batch 'Mp3' (@(1..4) | ForEach-Object { Join-Path $d "clip$_.mp4" }) $list
+    $summary = @($out | Where-Object { $_ -like 'DONE:*' -or $_ -like 'ERROR:*' })
+    Assert (($summary.Count -eq 1) -and ($summary[0] -like 'DONE: Audio extracted from 4 videos | clip1.mp3, clip2.mp3 and 2 more | SHOW: extractaudio-show:*')) "ok batch -> summary: $($summary -join ' / ')"
+    Assert (@(Get-ChildItem -LiteralPath $d -Filter *.mp3).Count -eq 4) 'ok batch -> expected 4 MP3s'
+}
+
 # ---------- launcher: the real right-click path, and no window may come to the front ----------
 if (Should-Run 'launcher') {
-    Write-Host 'launcher: built launcher starts the script hidden; nothing takes the foreground'
+    Write-Host 'launcher: 20 launchers at once (as Explorer does) make one batch; nothing takes the foreground'
     $inst = New-TestDir 'launcher-install'
     Copy-Item $Script $inst
     Copy-Item (Join-Path $Root 'ffmpeg') $inst -Recurse
+    $launcher = Join-Path $inst 'ExtractAudioLauncher.exe'
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    & $csc /nologo /target:winexe "/out:$inst\ExtractAudioLauncher.exe" (Join-Path $Root 'ExtractAudioLauncher.cs') | Out-Null
+    & $csc /nologo /target:winexe "/out:$launcher" (Join-Path $Root 'ExtractAudioLauncher.cs') | Out-Null
     Assert ($LASTEXITCODE -eq 0) 'launcher did not compile'
 
     Add-Type -Namespace EaTest -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
 '@
-    $d = New-TestDir 'launcher-video'
-    Copy-Item (Join-Path $Samples 'mp4_aac.mp4') $d
-    $started = Get-Date
-    Start-Process (Join-Path $inst 'ExtractAudioLauncher.exe') -ArgumentList ('Mp3 "{0}"' -f (Join-Path $d 'mp4_aac.mp4'))
-    $stolen = @()
-    $mp3 = Join-Path $d 'mp4_aac.mp3'
-    $deadline = (Get-Date).AddSeconds(30)
-    while (((Get-Date) -lt $deadline) -and -not ((Test-Path $mp3) -and ((Get-Item $mp3).Length -gt 1000))) {
-        $fgPid = [uint32]0
-        [void][EaTest.User32]::GetWindowThreadProcessId([EaTest.User32]::GetForegroundWindow(), [ref]$fgPid)
-        $p = Get-Process -Id $fgPid -ErrorAction SilentlyContinue
-        if ($p -and $p.StartTime -gt $started) { $stolen += $p.ProcessName }
-        Start-Sleep -Milliseconds 50
+    $log = Join-Path $Work 'run\launcher-log.txt'
+    if (Test-Path $log) { Remove-Item $log }
+    $env:EXTRACTAUDIO_TEST_LOG = $log
+    try {
+        $d = New-TestDir 'launcher-video'
+        $videos = foreach ($n in 1..20) { $f = Join-Path $d ('clip {0:00}.mp4' -f $n); Copy-Item (Join-Path $Samples 'mp4_aac.mp4') $f; $f }
+        $started = Get-Date
+        foreach ($v in $videos) { Start-Process $launcher -ArgumentList ('Mp3 "{0}"' -f $v) }
+        $stolen = @()
+        $deadline = (Get-Date).AddSeconds(120)
+        while (((Get-Date) -lt $deadline) -and -not ((Test-Path $log) -and (Select-String -LiteralPath $log -Pattern '^(DONE|ERROR):' -Quiet))) {
+            $fgPid = [uint32]0
+            [void][EaTest.User32]::GetWindowThreadProcessId([EaTest.User32]::GetForegroundWindow(), [ref]$fgPid)
+            $p = Get-Process -Id $fgPid -ErrorAction SilentlyContinue
+            if ($p -and $p.StartTime -gt $started) { $stolen += $p.ProcessName }
+            Start-Sleep -Milliseconds 50
+        }
+        Start-Sleep -Seconds 2   # a second, wrong summary would arrive in this time
+        $lines = if (Test-Path $log) { @(Get-Content -LiteralPath $log -Encoding UTF8) } else { @() }
+        $summaries = @($lines | Where-Object { $_ -match '^(DONE|ERROR):' })
+        Assert ($summaries.Count -eq 1) "20 launchers -> $($summaries.Count) summaries, expected 1: $($summaries -join ' / ')"
+        Assert ($summaries[0] -like 'DONE: Audio extracted from 20 videos | clip 01.mp3, clip 02.mp3 and 18 more*') "20 launchers -> summary: $($summaries[0])"
+        Assert (@(Get-ChildItem -LiteralPath $d -Filter *.mp3).Count -eq 20) "20 launchers -> $(@(Get-ChildItem -LiteralPath $d -Filter *.mp3).Count) MP3s, expected 20"
+        Assert ($stolen.Count -eq 0) "launcher -> a new window came to the front: $(($stolen | Sort-Object -Unique) -join ', ')"
+
+        # Clicking the notification: the launcher's Show command gets the summary's link
+        $link = ($summaries[0] -split ' \| SHOW: ')[-1]
+        Remove-Item $log
+        $p = Start-Process $launcher -ArgumentList ('Show "{0}"' -f $link) -PassThru -Wait
+        $shown = if (Test-Path $log) { (Get-Content -LiteralPath $log -Encoding UTF8) -join '' } else { '' }
+        Assert (($p.ExitCode -eq 0) -and ($shown -eq ('SHOW: explorer.exe /select,"{0}"' -f (Join-Path $d 'clip 01.mp3')))) "show link -> exit $($p.ExitCode), '$shown'"
+        foreach ($bad in 'https://example.com/x', 'extractaudio-show:relative\file.mp3', 'extractaudio-show:C%3A%5Cnope%5Cnope%5Cx.mp3') {
+            if (Test-Path $log) { Remove-Item $log }
+            $p = Start-Process $launcher -ArgumentList ('Show "{0}"' -f $bad) -PassThru -Wait
+            Assert (($p.ExitCode -ne 0) -and -not (Test-Path $log)) "show link '$bad' -> should do nothing, exit $($p.ExitCode)"
+        }
     }
-    Start-Sleep -Milliseconds 500
-    Assert (Test-Path (Join-Path $d 'mp4_aac.mp3')) 'launcher -> no MP3 made within 30 s'
-    Assert ($stolen.Count -eq 0) "launcher -> a new window came to the front: $(($stolen | Sort-Object -Unique) -join ', ')"
+    finally { Remove-Item Env:\EXTRACTAUDIO_TEST_LOG -ErrorAction SilentlyContinue }
+}
+
+# ---------- registry: clean-up finds every menu key (audit finding 4), on a test key only ----------
+if (Should-Run 'registry') {
+    Write-Host 'registry: install and clean-up logic, under HKCU\Software\ExtractAudioTests'
+    . (Join-Path $Root 'MenuRegistry.ps1')
+    $testRoot = 'Software\ExtractAudioTests\Classes'
+    $hk = [Microsoft.Win32.Registry]::CurrentUser
+    $hk.DeleteSubKeyTree('Software\ExtractAudioTests', $false)
+    try {
+        $items = @(@{ Key = '1_Original'; Label = 'Original'; Command = 'cmd-original' }, @{ Key = '2_Mp3'; Label = 'MP3'; Command = 'cmd-mp3' })
+        Add-ExtractAudioMenu @('.mp4', '.mkv') $items $testRoot
+        Add-ExtractAudioMenu @('.oldtype') $items $testRoot     # a type an older install had, no longer on the list
+        Add-ExtractAudioNotifications 'C:\x\ExtractAudioLauncher.exe' 'C:\x\icon.png' $testRoot
+        $other = $hk.CreateSubKey("$testRoot\SystemFileAssociations\.mp4\shell\OtherApp"); $other.Close()
+        $plain = $hk.CreateSubKey("$testRoot\SystemFileAssociations\.txt\shell\Edit"); $plain.Close()
+
+        $menu = $hk.OpenSubKey("$testRoot\SystemFileAssociations\.mp4\shell\ExtractAudio")
+        Assert ($menu.GetValue('MultiSelectModel') -eq 'Player') 'menu -> MultiSelectModel=Player missing on the menu'
+        $menu.Close()
+        $sub = $hk.OpenSubKey("$testRoot\SystemFileAssociations\.mp4\shell\ExtractAudio\shell\2_Mp3")
+        Assert ($sub.GetValue('MultiSelectModel') -eq 'Player') 'menu -> MultiSelectModel=Player missing on a menu item'
+        $sub.Close()
+        $cmd = $hk.OpenSubKey("$testRoot\extractaudio-show\shell\open\command")
+        Assert ($cmd.GetValue('') -eq '"C:\x\ExtractAudioLauncher.exe" Show "%1"') "show link -> command is '$($cmd.GetValue(''))'"
+        $cmd.Close()
+
+        $removed = @(Remove-ExtractAudioRegistry $testRoot) | Sort-Object
+        Assert (($removed -join ',') -eq '.mkv,.mp4,.oldtype') "clean-up -> removed from '$($removed -join ',')', expected .mkv,.mp4,.oldtype"
+        foreach ($t in '.mp4', '.mkv', '.oldtype') {
+            Assert ($null -eq $hk.OpenSubKey("$testRoot\SystemFileAssociations\$t\shell\ExtractAudio")) "clean-up -> menu left on $t"
+        }
+        Assert ($null -ne $hk.OpenSubKey("$testRoot\SystemFileAssociations\.mp4\shell\OtherApp")) "clean-up -> another app's menu was removed"
+        Assert ($null -ne $hk.OpenSubKey("$testRoot\SystemFileAssociations\.txt\shell\Edit")) 'clean-up -> an unrelated key was removed'
+        Assert ($null -eq $hk.OpenSubKey("$testRoot\extractaudio-show")) 'clean-up -> show link left behind'
+        Assert ($null -eq $hk.OpenSubKey("$testRoot\AppUserModelId\ExtractAudio")) 'clean-up -> notification name left behind'
+        Assert (@(Remove-ExtractAudioRegistry $testRoot).Count -eq 0) 'clean-up -> a second run should find nothing'
+        Assert (@(Remove-ExtractAudioRegistry 'Software\ExtractAudioTests\Missing').Count -eq 0) 'clean-up -> fails when nothing was ever installed'
+    }
+    finally { $hk.DeleteSubKeyTree('Software\ExtractAudioTests', $false) }
+
+    # The video-type list lives only in Install.ps1
+    Assert (-not (Select-String -LiteralPath (Join-Path $Root 'Uninstall.ps1') -Pattern '\.mp4|\$Extensions' -Quiet)) 'Uninstall.ps1 still has its own video-type list'
+}
+
+# ---------- dialog: drawn into images, never shown; no Windows message box anywhere ----------
+if (Should-Run 'dialog') {
+    Write-Host 'dialog: own dialog draws in light and dark; no system message box is used'
+    $shots = Join-Path $Work 'dialog'
+    if (Test-Path $shots) { Remove-Item $shots -Recurse -Force }
+    New-Item -ItemType Directory -Force $shots | Out-Null
+    $render = {
+        param($Root, $Shots)
+        Add-Type -Path (Join-Path $Root 'ExtractAudioDialog.cs') -ReferencedAssemblies System.Windows.Forms, System.Drawing
+        $R = [ExtractAudio.ReportDialog]
+        $long = 'Interview with the head of production for the documentary series, take 3 final FINAL.mp4'
+        $R::RenderToPng("$Shots\single.png", "Couldn't extract the audio", '', @('Interview_take3.mp4'), @('This video has no audio track.'), @(''), $false, 1.0, $false)
+        $R::RenderToPng("$Shots\batch-dark.png", "Couldn't extract the audio from 9 of 40 videos", 'The other 31 were saved next to their videos.',
+            @((1..8 | ForEach-Object { "clip_$_.mts" }) + $long), @((1..9) | ForEach-Object { 'This video has no audio track.' }), @((1..9) | ForEach-Object { '' }), $true, 2.0, $true)
+        $R::RenderToPng("$Shots\message-only.png", 'FFmpeg is missing', 'Extract Audio needs FFmpeg to work. Run Install.cmd again to put it back.', @(), @(), @(), $false, 1.5, $false)
+    }
+    $job = Start-Job -ScriptBlock $render -ArgumentList $Root, $shots   # its own process, so the test can rebuild the class
+    $null = Wait-Job $job -Timeout 60
+    $err = (Receive-Job $job 2>&1 | Out-String).Trim()
+    Remove-Job $job -Force
+    Assert ($err -eq '') "dialog -> could not draw: $err"
+    foreach ($png in 'single.png', 'batch-dark.png', 'message-only.png') {
+        $f = Join-Path $shots $png
+        Assert ((Test-Path $f) -and ((Get-Item $f).Length -gt 2000)) "dialog -> $png not drawn"
+    }
+    if (Test-Path (Join-Path $shots 'batch-dark.png')) {
+        Add-Type -AssemblyName System.Drawing
+        $img = [System.Drawing.Image]::FromFile((Join-Path $shots 'batch-dark.png'))
+        Assert (($img.Width -eq 960) -and ($img.Height -lt 1600)) "dialog -> 40-video report is $($img.Width)x$($img.Height): the list should scroll, not grow"
+        $img.Dispose()
+    }
+    foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioDialog.cs', 'ExtractAudioLauncher.cs') {
+        Assert (-not (Select-String -LiteralPath (Join-Path $Root $f) -Pattern 'MessageBox\]?::Show|MessageBox\.Show' -Quiet)) "$f uses the Windows message box"
+    }
 }
 
 Write-Host ''

@@ -1,13 +1,14 @@
 # Installs the "Extract Audio" right-click menu for the current user (no admin rights needed).
 $ErrorActionPreference = 'Stop'
 
-# Video types that get the menu entry. Add or remove extensions here if you like.
+# Video types that get the menu entry. Add or remove extensions here if you like, then run
+# Install.cmd again: the menu is removed from every type first, so dropped types are cleaned up.
 $Extensions = @('.mp4', '.mkv', '.mov', '.avi', '.wmv', '.flv', '.webm', '.m4v',
     '.mts', '.m2ts', '.mxf', '.ts', '.3gp', '.mpg', '.mpeg', '.vob')
 
 $InstallDir = Join-Path $env:LOCALAPPDATA 'ExtractAudioMenu'
-$KeyName = 'ExtractAudio'
-$MenuName = 'Extract Audio'
+
+. (Join-Path $PSScriptRoot 'MenuRegistry.ps1')
 
 # Looks for an FFmpeg already on this PC (used only when the bundled one is missing)
 function Find-FFmpeg {
@@ -27,7 +28,7 @@ Write-Host "== Extract Audio $version`: installing ==" -ForegroundColor Cyan
 
 # 1. Copy files
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioLauncher.cs', 'VERSION') {
+foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioDialog.cs', 'ExtractAudioLauncher.cs', 'VERSION', 'icon.png') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $InstallDir -Force
     Unblock-File -LiteralPath (Join-Path $InstallDir $f) -ErrorAction SilentlyContinue
 }
@@ -87,32 +88,17 @@ function Get-MenuCommand([string]$Mode) {
     return ('powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Mode {1} -Path "%1"' -f $scriptPath, $Mode)
 }
 
-# 4. Register the menu (per-user, HKCU)
+# 4. Register the menu (per-user, HKCU). Old entries go first, from every file type.
 $items = @(
-    @{ Key = '1_Original'; Label = 'Original quality (no re-encode)'; Mode = 'Original' },
-    @{ Key = '2_Mp3'; Label = 'MP3 (320 kbps)'; Mode = 'Mp3' },
-    @{ Key = '3_Wav'; Label = 'WAV (24-bit, for editing)'; Mode = 'Wav' }
+    @{ Key = '1_Original'; Label = 'Original quality (no re-encode)'; Command = (Get-MenuCommand 'Original') },
+    @{ Key = '2_Mp3'; Label = 'MP3 (320 kbps)'; Command = (Get-MenuCommand 'Mp3') },
+    @{ Key = '3_Wav'; Label = 'WAV (24-bit, for editing)'; Command = (Get-MenuCommand 'Wav') }
 )
-$hkcu = [Microsoft.Win32.Registry]::CurrentUser
-foreach ($ext in $Extensions) {
-    $root = "Software\Classes\SystemFileAssociations\$ext\shell\$KeyName"
-    $hkcu.DeleteSubKeyTree($root, $false)
-
-    $k = $hkcu.CreateSubKey($root)
-    $k.SetValue('MUIVerb', $MenuName)
-    $k.SetValue('SubCommands', '')
-    $k.Close()
-
-    foreach ($it in $items) {
-        $sub = "$root\shell\$($it.Key)"
-        $sk = $hkcu.CreateSubKey($sub)
-        $sk.SetValue('MUIVerb', $it.Label)
-        $sk.Close()
-
-        $ck = $hkcu.CreateSubKey("$sub\command")
-        $ck.SetValue('', (Get-MenuCommand $it.Mode))
-        $ck.Close()
-    }
+[void](Remove-ExtractAudioRegistry)
+Add-ExtractAudioMenu $Extensions $items
+if ($useLauncher) {
+    # Notifications named "Extract Audio"; clicking one shows the new file in its folder
+    Add-ExtractAudioNotifications $launcherExe (Join-Path $InstallDir 'icon.png')
 }
 
 Write-Host ''

@@ -6,7 +6,9 @@ What it does
 ------------
 Right-click a video file > Extract Audio > pick a format. The audio is saved
 as a separate file in the same folder, with the same name as the video.
-A notification appears when it is done (click it to show the file).
+A notification appears when it is done: click it, or its "Show in folder"
+button, to see the new file. If something goes wrong, a small Extract Audio
+window lists the videos that didn't work and why.
 
   Original quality  Copies the audio untouched. Instant, no quality loss.
                     File type follows the source (AAC -> .m4a, MP3 -> .mp3,
@@ -33,8 +35,9 @@ Notes
 -----
 - Only the first audio track is extracted.
 - An existing file is never overwritten; you get "name (1).m4a" instead.
-- Selecting several videos and using the menu processes each one. Videos with
-  the same name (interview.mp4 and interview.mov) each get their own file.
+- Select as many videos as you like: they are done one after another, with a
+  progress notification and one summary at the end. Videos with the same name
+  (interview.mp4 and interview.mov) each get their own file.
 - Supported: mp4 mkv mov avi wmv flv webm m4v mts m2ts mxf ts 3gp mpg mpeg vob.
   Edit the $Extensions list at the top of Install.ps1 to change that, then
   run Install.cmd again.
