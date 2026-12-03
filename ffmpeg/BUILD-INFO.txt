@@ -1,0 +1,38 @@
+FFmpeg 9.1, slim LGPL build for Extract Audio
+Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (signature checked)
+Built: 2026-12-03 with gcc.exe (Rev7, Built by MSYS2 project) 16.2.0
+Includes LAME (libmp3lame, LGPL), mpg123 (LGPL, needed by MSYS2's LAME) and zlib, linked statically.
+Windows DLLs used: api-ms-win-crt-conio-l1-1-0.dll api-ms-win-crt-convert-l1-1-0.dll api-ms-win-crt-environment-l1-1-0.dll api-ms-win-crt-filesystem-l1-1-0.dll api-ms-win-crt-heap-l1-1-0.dll api-ms-win-crt-locale-l1-1-0.dll api-ms-win-crt-math-l1-1-0.dll api-ms-win-crt-private-l1-1-0.dll api-ms-win-crt-runtime-l1-1-0.dll api-ms-win-crt-stdio-l1-1-0.dll api-ms-win-crt-string-l1-1-0.dll api-ms-win-crt-time-l1-1-0.dll api-ms-win-crt-utility-l1-1-0.dll bcrypt.dll kernel32.dll shell32.dll shlwapi.dll
+
+
+  configuration:
+    --prefix=/home/USER/ffbuild/out
+    --arch=x86_64
+    --target-os=mingw32
+    --enable-static
+    --disable-shared
+    --pkg-config=false
+    --extra-ldflags=-static
+    --extra-libs='-lmpg123 -lshlwapi'
+    --disable-everything
+    --disable-autodetect
+    --disable-network
+    --disable-doc
+    --disable-debug
+    --disable-ffplay
+    --disable-ffprobe
+    --disable-avdevice
+    --disable-swscale
+    --enable-w32threads
+    --enable-zlib
+    --enable-libmp3lame
+    --enable-protocol='file,pipe'
+    --enable-bsfs
+    --enable-demuxer='mov,matroska,avi,asf,flv,mpegts,mpegps,mxf'
+    --enable-decoder='aac,aac_latm,ac3,eac3,dca,truehd,mlp,mp1,mp2,mp3,mp1float,mp2float,mp3float,flac,opus,vorbis,alac,wmav1,wmav2,wmapro,wmalossless,amrnb,amrwb,s302m,adpcm_ima_qt,adpcm_ima_wav,adpcm_ms,adpcm_swf,nellymoser,speex,pcm_s8,pcm_u8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_alaw,pcm_mulaw,pcm_bluray,pcm_dvd'
+    --enable-encoder='libmp3lame,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le'
+    --enable-muxer='ipod,mp4,mov,mp3,mp2,wav,w64,flac,ogg,opus,ac3,eac3,dts,truehd,asf,matroska,null'
+    --enable-parser='aac,aac_latm,ac3,dca,mlp,mpegaudio,flac,opus,vorbis,h264,hevc,mpegvideo,mpeg4video,vc1'
+    --enable-filter='aformat,aresample,anull,acopy,null,format,pan'
+
+Exiting with exit code 0

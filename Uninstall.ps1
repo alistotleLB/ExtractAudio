@@ -15,5 +15,6 @@ if (Test-Path -LiteralPath $InstallDir) {
 }
 
 Write-Host ''
-Write-Host 'Extract Audio has been removed. (FFmpeg itself was left alone.)' -ForegroundColor Green
+Write-Host 'Extract Audio has been removed, including its own copy of FFmpeg.' -ForegroundColor Green
+Write-Host 'An FFmpeg you installed separately (for example with winget) was left alone.'
 Write-Host ''

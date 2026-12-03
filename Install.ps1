@@ -9,44 +9,47 @@ $InstallDir = Join-Path $env:LOCALAPPDATA 'ExtractAudioMenu'
 $KeyName = 'ExtractAudio'
 $MenuName = 'Extract Audio'
 
-function Find-Tool([string]$Name) {
-    $exe = "$Name.exe"
-    $candidates = @(
-        (Join-Path $InstallDir $exe),
-        (Join-Path $PSScriptRoot $exe),
-        (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$exe"),
-        "C:\ffmpeg\bin\$exe",
-        "C:\Program Files\ffmpeg\bin\$exe",
-        "C:\ProgramData\chocolatey\bin\$exe"
-    )
-    $cmd = Get-Command $exe -ErrorAction SilentlyContinue | Select-Object -First 1
+# Looks for an FFmpeg already on this PC (used only when the bundled one is missing)
+function Find-FFmpeg {
+    $candidates = @((Join-Path $InstallDir 'ffmpeg.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ffmpeg.exe'))
+    $cmd = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { $candidates += $cmd.Source }
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath $c)) { return $c }
     }
-    $pkgs = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
-    if (Test-Path -LiteralPath $pkgs) {
-        $f = Get-ChildItem -LiteralPath $pkgs -Recurse -Filter $exe -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($f) { return $f.FullName }
-    }
     return $null
 }
 
+$version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -TotalCount 1).Trim()
 Write-Host ''
-Write-Host '== Extract Audio: installing ==' -ForegroundColor Cyan
+Write-Host "== Extract Audio $version`: installing ==" -ForegroundColor Cyan
 
 # 1. Copy files
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioLauncher.cs') {
+foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioLauncher.cs', 'VERSION') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $InstallDir -Force
     Unblock-File -LiteralPath (Join-Path $InstallDir $f) -ErrorAction SilentlyContinue
 }
 $scriptPath = Join-Path $InstallDir 'ExtractAudio.ps1'
 
-# 2. Make sure FFmpeg is available
-if (-not ((Find-Tool 'ffmpeg') -and (Find-Tool 'ffprobe'))) {
+# 2. FFmpeg (the tool that does the actual extraction): a small copy ships in the ffmpeg folder
+$bundled = Join-Path $PSScriptRoot 'ffmpeg'
+$ffmpegDir = Join-Path $InstallDir 'ffmpeg'
+if (Test-Path -LiteralPath (Join-Path $bundled 'ffmpeg.exe')) {
+    New-Item -ItemType Directory -Force -Path $ffmpegDir | Out-Null
+    Get-ChildItem -LiteralPath $bundled -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $ffmpegDir -Force
+        Unblock-File -LiteralPath (Join-Path $ffmpegDir $_.Name) -ErrorAction SilentlyContinue
+    }
+    Write-Host 'FFmpeg included.' -ForegroundColor Green
+}
+elseif (Find-FFmpeg) {
+    Write-Host 'Using the FFmpeg already on this PC.' -ForegroundColor Green
+}
+else {
     Write-Host ''
-    Write-Host 'FFmpeg (the tool that does the actual extraction) was not found on this PC.' -ForegroundColor Yellow
+    Write-Host 'FFmpeg (the tool that does the actual extraction) is missing from this folder and was not found on this PC.' -ForegroundColor Yellow
     $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
     if ($winget) {
         $answer = Read-Host 'Install it now with winget (Gyan.FFmpeg)? [Y/N]'
@@ -54,15 +57,12 @@ if (-not ((Find-Tool 'ffmpeg') -and (Find-Tool 'ffprobe'))) {
             & winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
         }
     }
-    if (-not ((Find-Tool 'ffmpeg') -and (Find-Tool 'ffprobe'))) {
+    if (-not (Find-FFmpeg)) {
         Write-Host ''
         Write-Host 'FFmpeg is still missing. The menu will be installed, but extraction will not work until you either:' -ForegroundColor Yellow
         Write-Host '  - run:  winget install Gyan.FFmpeg'
-        Write-Host "  - or copy ffmpeg.exe and ffprobe.exe into: $InstallDir"
+        Write-Host "  - or copy ffmpeg.exe into: $InstallDir"
     }
-}
-else {
-    Write-Host 'FFmpeg found.' -ForegroundColor Green
 }
 
 # 3. Build the windowless launcher (uses the C# compiler that ships with Windows)
