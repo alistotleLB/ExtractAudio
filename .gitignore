@@ -1,2 +1,5 @@
 # Built by tools/build-ffmpeg.sh (about 7 MB); see docs/DEVELOPING.md
 /ffmpeg/ffmpeg.exe
+
+# Built by tools/build-installer.ps1
+/dist/

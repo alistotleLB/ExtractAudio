@@ -2,6 +2,10 @@
 
 ## How it fits together
 
+0. People install with the setup program `ExtractAudio-Setup.exe` (see "The setup program"
+   below). It puts the files in `%LOCALAPPDATA%\ExtractAudioMenu` and runs
+   `Install.ps1 -FromInstaller`, which then only registers the menu (step 1 without the
+   copying and compiling). `Install.cmd` / `Uninstall.cmd` still work from a copy of this folder.
 1. `Install.ps1` copies `ExtractAudio.ps1`, `ExtractAudioDialog.cs`, `icon.png`, `VERSION` and
    the `ffmpeg` folder to `%LOCALAPPDATA%\ExtractAudioMenu`, compiles `ExtractAudioLauncher.cs`
    with the C# compiler that ships with Windows, and (through `MenuRegistry.ps1`) adds the menu
@@ -52,7 +56,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -Only clash
 ```
 
-Groups: `formats`, `errors`, `names`, `clash`, `batch`, `launcher`, `registry`, `dialog`. The
+Groups: `formats`, `errors`, `names`, `clash`, `batch`, `launcher`, `registry`, `dialog`,
+`installer` (build the setup program first). The
 tests run the real `ExtractAudio.ps1` with the bundled FFmpeg and set
 `EXTRACTAUDIO_TEST_QUIET=1`, which makes the script print its messages (and add them to the file
 named by `EXTRACTAUDIO_TEST_LOG`, if set) instead of showing a notification or dialog. The
@@ -65,8 +70,41 @@ at them after changing the dialog. A full FFmpeg on PATH
 (`winget install Gyan.FFmpeg`) is needed only to make the sample videos (kept in
 `%TEMP%\ExtractAudioTests`) and to check results.
 
-`Install.ps1` and `Uninstall.ps1` themselves are not run by the tests because they change the
-real registry; their registry logic is tested through `MenuRegistry.ps1`. Try them by hand.
+The installer test runs the real `dist\ExtractAudio-Setup.exe` silently (`/S /D=<test folder>`)
+with `EXTRACTAUDIO_TEST_REGROOT=Software\ExtractAudioTests\Classes`: `MenuRegistry.ps1` and the
+setup program then put the menu and the "Installed apps" entry under
+`HKCU\Software\ExtractAudioTests` (any other value is ignored). It installs over an old
+Install.cmd copy, installs again (an update), extracts one video through the installed
+launcher, uninstalls, and checks that the real menu and "Installed apps" entry did not change
+and that no window came to the front. `Install.cmd` / `Uninstall.cmd` against the real registry
+are not tested automatically.
 
 `icon.png` is drawn by the dialog code; to redraw it:
 `Add-Type -Path ExtractAudioDialog.cs -ReferencedAssemblies System.Windows.Forms, System.Drawing; [ExtractAudio.ReportDialog]::SaveIconPng("$PWD\icon.png", 256)`
+
+
+## The setup program
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools	est.ps1 -Only installer
+```
+
+`tools/build-installer.ps1` makes `dist\ExtractAudio-Setup.exe` (same name every version, so the
+README's "latest" download link always works). It stages the files, compiles the launcher with
+the app icon, draws the artwork (`installer/InstallerArt.cs`: icon, welcome sidebar, header,
+all from the app's mark and colours) and runs NSIS on `installer/ExtractAudio.nsi`.
+
+NSIS comes from MSYS2: in the UCRT64 shell, `pacman -S mingw-w64-ucrt-x86_64-nsis` (it builds
+64-bit installers). The setup is per-user (no administrator), has its own words and colours, a
+welcome page whose button says Install, and a finish page with "Open my Videos folder to try
+it". It registers "Extract Audio" in Installed apps with its own uninstaller, which removes the
+menu (`Uninstall.ps1 -KeepFiles`) and then the files, and says so honestly if some were in use.
+The build is not code-signed, so Windows SmartScreen may warn on first run.
+
+## Releasing
+
+1. Raise `VERSION`, add a `CHANGELOG.md` entry and `docs/releases/<version>.md`.
+2. Build the setup and run the full test suite (both commands above, then `tools	est.ps1`).
+3. Commit, tag `vX.Y.Z`, push, and create the GitHub release with `dist\ExtractAudio-Setup.exe`
+   attached under exactly that name.

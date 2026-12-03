@@ -11,10 +11,12 @@
 
   The registry group works only under HKCU\Software\ExtractAudioTests (made and removed by the
   test), never the real menu keys. The dialog group draws the dialog into PNG files in
-  %TEMP%\ExtractAudioTests\dialog without showing a window.
+  %TEMP%\ExtractAudioTests\dialog without showing a window. The installer group runs the real
+  dist\ExtractAudio-Setup.exe (build it with tools\build-installer.ps1) silently into a test
+  folder, with the menu and "Installed apps" entry under HKCU\Software\ExtractAudioTests.
 #>
 param([string]$Only = '', [switch]$NewSamples)
-# Groups: formats, errors, names, clash, batch, launcher, registry, dialog
+# Groups: formats, errors, names, clash, batch, launcher, registry, dialog, installer
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -348,7 +350,7 @@ if (Should-Run 'dialog') {
         $R::RenderToPng("$Shots\single.png", "Couldn't extract the audio", '', @('Interview_take3.mp4'), @('This video has no audio track.'), @(''), $false, 1.0, $false)
         $R::RenderToPng("$Shots\batch-dark.png", "Couldn't extract the audio from 9 of 40 videos", 'The other 31 were saved next to their videos.',
             @((1..8 | ForEach-Object { "clip_$_.mts" }) + $long), @((1..9) | ForEach-Object { 'This video has no audio track.' }), @((1..9) | ForEach-Object { '' }), $true, 2.0, $true)
-        $R::RenderToPng("$Shots\message-only.png", 'FFmpeg is missing', 'Extract Audio needs FFmpeg to work. Run Install.cmd again to put it back.', @(), @(), @(), $false, 1.5, $false)
+        $R::RenderToPng("$Shots\message-only.png", 'FFmpeg is missing', 'Extract Audio needs FFmpeg to work. Install Extract Audio again to put it back.', @(), @(), @(), $false, 1.5, $false)
     }
     $job = Start-Job -ScriptBlock $render -ArgumentList $Root, $shots   # its own process, so the test can rebuild the class
     $null = Wait-Job $job -Timeout 60
@@ -368,6 +370,101 @@ if (Should-Run 'dialog') {
     foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioDialog.cs', 'ExtractAudioLauncher.cs') {
         Assert (-not (Select-String -LiteralPath (Join-Path $Root $f) -Pattern 'MessageBox\]?::Show|MessageBox\.Show' -Quiet)) "$f uses the Windows message box"
     }
+}
+
+# ---------- installer: the real setup program, silently, into a test folder and test registry key ----------
+if (Should-Run 'installer') {
+    Write-Host 'installer: silent install over an old copy, one extraction through it, silent uninstall (test key only)'
+    $setup = Join-Path $Root 'dist\ExtractAudio-Setup.exe'
+    if (-not (Test-Path $setup)) { throw 'dist\ExtractAudio-Setup.exe is missing: run tools\build-installer.ps1 first.' }
+    $version = (Get-Content (Join-Path $Root 'VERSION') -TotalCount 1).Trim()
+    $hk = [Microsoft.Win32.Registry]::CurrentUser
+    $testRoot = 'Software\ExtractAudioTests\Classes'
+    $testUninst = 'Software\ExtractAudioTests\Uninstall\ExtractAudio'
+    function Get-RegValue([string]$Path, [string]$Name) {
+        $k = $hk.OpenSubKey($Path)
+        if (-not $k) { return $null }
+        try { return $k.GetValue($Name) } finally { $k.Close() }
+    }
+    # The real menu and "Installed apps" entry must be exactly the same afterwards
+    $realKeys = { @((Get-RegValue 'Software\Classes\SystemFileAssociations\.mp4\shell\ExtractAudio\shell\2_Mp3\command' ''),
+        (Get-RegValue 'Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtractAudio' 'DisplayVersion')) -join '|' }
+    $before = & $realKeys
+
+    if (-not ('EaTest.User32' -as [type])) {
+        Add-Type -Namespace EaTest -Name User32 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+'@
+    }
+    $script:Stolen = @()
+    $started = Get-Date
+    function Watch-Foreground([scriptblock]$Done, [int]$Seconds) {
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        while (((Get-Date) -lt $deadline) -and -not (& $Done)) {
+            $fgPid = [uint32]0
+            [void][EaTest.User32]::GetWindowThreadProcessId([EaTest.User32]::GetForegroundWindow(), [ref]$fgPid)
+            $fp = Get-Process -Id $fgPid -ErrorAction SilentlyContinue
+            if ($fp -and $fp.StartTime -gt $started) { $script:Stolen += $fp.ProcessName }
+            Start-Sleep -Milliseconds 50
+        }
+    }
+
+    $target = Join-Path $Work 'run\installer target'   # a space in the folder name, as in many user names
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+    $hk.DeleteSubKeyTree('Software\ExtractAudioTests', $false)
+    $env:EXTRACTAUDIO_TEST_REGROOT = $testRoot
+    $log = Join-Path $Work 'run\installer-log.txt'
+    if (Test-Path $log) { Remove-Item $log }
+    $env:EXTRACTAUDIO_TEST_LOG = $log
+    try {
+        # An older copy made by Install.cmd: the setup must replace it
+        New-Item -ItemType Directory -Force $target | Out-Null
+        Set-Content -LiteralPath (Join-Path $target 'ExtractAudioLauncher.cs') -Value '// old'
+        foreach ($round in 1, 2) {   # the second round installs over the first, as an update does
+            $p = Start-Process $setup -ArgumentList '/S', "/D=$target" -PassThru
+            Watch-Foreground { $p.HasExited } 120
+            Assert ($p.HasExited -and $p.ExitCode -eq 0) "silent install (round $round) -> exit $($p.ExitCode)"
+        }
+        $launcher = Join-Path $target 'ExtractAudioLauncher.exe'
+        foreach ($f in 'ExtractAudio.ps1', 'ExtractAudioLauncher.exe', 'MenuRegistry.ps1', 'ffmpeg\ffmpeg.exe', 'ffmpeg\COPYING.LGPLv2.1', 'icon.ico', 'icon.png', 'LICENSE.txt', 'Uninstall Extract Audio.exe') {
+            Assert (Test-Path -LiteralPath (Join-Path $target $f)) "install -> $f missing"
+        }
+        Assert (-not (Test-Path -LiteralPath (Join-Path $target 'ExtractAudioLauncher.cs'))) 'install -> the old launcher source was left behind'
+        $cmd = Get-RegValue "$testRoot\SystemFileAssociations\.mp4\shell\ExtractAudio\shell\2_Mp3\command" ''
+        Assert ($cmd -eq ('"{0}" Mp3 "%1"' -f $launcher)) "install -> MP3 menu command is '$cmd'"
+        Assert ($null -ne (Get-RegValue "$testRoot\SystemFileAssociations\.vob\shell\ExtractAudio" 'MUIVerb')) 'install -> menu missing on .vob'
+        $show = Get-RegValue "$testRoot\extractaudio-show\shell\open\command" ''
+        Assert ($show -eq ('"{0}" Show "%1"' -f $launcher)) "install -> show link is '$show'"
+        Assert ((Get-RegValue $testUninst 'DisplayVersion') -eq $version) "install -> Installed apps shows version '$(Get-RegValue $testUninst 'DisplayVersion')', expected $version"
+        Assert ((Get-RegValue $testUninst 'DisplayName') -eq 'Extract Audio') 'install -> Installed apps name'
+        Assert ((Get-RegValue $testUninst 'UninstallString') -eq ('"{0}"' -f (Join-Path $target 'Uninstall Extract Audio.exe'))) 'install -> uninstall command'
+
+        # One real extraction through the installed copy, as the menu would start it
+        $d = New-TestDir 'installer-video'
+        $video = Join-Path $d 'Interview take 1.mp4'
+        Copy-Item (Join-Path $Samples 'mp4_aac.mp4') $video
+        Start-Process $launcher -ArgumentList ('Mp3 "{0}"' -f $video)
+        Watch-Foreground { (Test-Path $log) -and (Select-String -LiteralPath $log -Pattern '^(DONE|ERROR):' -Quiet) } 60
+        $summary = @(if (Test-Path $log) { Get-Content -LiteralPath $log -Encoding UTF8 | Where-Object { $_ -match '^(DONE|ERROR):' } })
+        Assert (($summary.Count -eq 1) -and ($summary[0] -like 'DONE: Audio extracted |*')) "installed copy -> summary: $($summary -join ' / ')"
+        Assert (Test-Path -LiteralPath (Join-Path $d 'Interview take 1.mp3')) 'installed copy -> no MP3 saved'
+
+        # Silent uninstall: it copies itself to %TEMP% and runs from there, so wait for the folder to go
+        Start-Process (Join-Path $target 'Uninstall Extract Audio.exe') -ArgumentList '/S' -Wait
+        Watch-Foreground { -not (Test-Path -LiteralPath $target) } 60
+        Assert (-not (Test-Path -LiteralPath $target)) "uninstall -> folder left: $(@(Get-ChildItem -LiteralPath $target -Recurse -ErrorAction SilentlyContinue).Name -join ', ')"
+        Assert ($null -eq (Get-RegValue "$testRoot\SystemFileAssociations\.mp4\shell\ExtractAudio" 'MUIVerb')) 'uninstall -> menu left on .mp4'
+        Assert ($null -eq $hk.OpenSubKey("$testRoot\extractaudio-show")) 'uninstall -> show link left'
+        Assert ($null -eq $hk.OpenSubKey($testUninst)) 'uninstall -> Installed apps entry left'
+        Assert (Test-Path -LiteralPath (Join-Path $d 'Interview take 1.mp3')) 'uninstall -> removed an extracted file'
+        Assert ($script:Stolen.Count -eq 0) "installer -> a new window came to the front: $(($script:Stolen | Sort-Object -Unique) -join ', ')"
+    }
+    finally {
+        Remove-Item Env:\EXTRACTAUDIO_TEST_REGROOT, Env:\EXTRACTAUDIO_TEST_LOG -ErrorAction SilentlyContinue
+        $hk.DeleteSubKeyTree('Software\ExtractAudioTests', $false)
+    }
+    Assert ((& $realKeys) -eq $before) 'installer test -> the real menu or Installed apps entry changed'
 }
 
 Write-Host ''

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 (2026-12-03)
+
+- Easy to install: one setup file (ExtractAudio-Setup.exe) installs Extract Audio just for you, with no administrator needed, and updates an older copy in place.
+- Easy to remove: Extract Audio now appears in Windows' Installed apps, where you can uninstall it.
+- First public release, on GitHub.
+
 ## 0.3.0 (2026-12-03)
 
 - Select as many videos as you like: the menu no longer disappears when more than 15 are selected, and they are done one after another with one summary at the end.

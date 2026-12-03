@@ -1,6 +1,6 @@
 # Extract Audio: where things stand
 
-Version 0.3.0 (2026-12-03). Not on GitHub; local git only.
+Version 1.0.0 (2026-12-04). Public on GitHub: https://github.com/alistotleLB/ExtractAudio
 
 ## Done
 - 2026-12-03 technical audit; git set up (first commit = the files as found).
@@ -24,7 +24,16 @@ Version 0.3.0 (2026-12-03). Not on GitHub; local git only.
     Checked on 2026-12-03 that a registered name delivers, updates and clears a notification
     (silently, with a throwaway name).
 - Quiet test suite `tools/test.ps1`: all groups pass (formats, errors, names, clash, batch,
-  launcher, registry, dialog).
+  launcher, registry, dialog, installer).
+- 1.0.0: setup program `ExtractAudio-Setup.exe` (NSIS from MSYS2, `installer/ExtractAudio.nsi`,
+  built by `tools/build-installer.ps1`): per-user, branded (teal sidebar from the app's mark,
+  white pages, own words, Install button on the welcome page, "Open my Videos folder to try
+  it"), Installed apps entry with its own uninstaller. Quiet `installer` test group installs,
+  updates, extracts and uninstalls on a test folder and test registry key. README.md, LICENSE
+  (MIT), docs/releases/1.0.0.md. README.txt removed (README.md replaces it).
+- 2026-12-04: 1.0.0 installed for real on Ali's PC (replaced 0.1.0); the setup's welcome and
+  finish pages were checked on screen, and Ali's own right-click run worked (an MP3, then 6 videos
+  to WAV: 5 WAVs saved, the clip with no sound skipped).
 
 ## Design direction
 Extract Audio's own windows: familiar Windows dialog shape (title bar, grey footer with buttons
@@ -33,11 +42,14 @@ accent (#0B6B68 light, #4CC2B8 dark) for the primary button and the mark, light 
 Windows. Signature: the level-meter mark (five bars), also the notification icon (`icon.png`).
 
 ## Still open
-- Not tested automatically: Install.ps1 / Uninstall.ps1 against the real registry, the
-  copy-failed-so-FLAC fallback path (hard to trigger), the visible notification and the dialog
-  on screen (the dialog is drawn to images by the tests; the notification was checked silently).
-- After installing 0.3.0, try once by hand: select 20+ videos, use the menu, click the
-  notification; and one video with no sound, to see the dialog.
+- README has no screenshot of the right-click menu or the notification (Ali skipped them on
+  2026-12-04). To add: in a sample folder, the classic menu open on a video with the Extract
+  Audio submenu showing; the "Audio extracted" notification; save to docs/images/.
+- Not code-signed: SmartScreen warns on first run (README explains More info > Run anyway).
+- No self-update or About window yet (Ali chose installer + GitHub only for 1.0.0); his
+  standing rules want visible updates, About, What's new and a first-run tour.
+- Not tested automatically: Install.cmd / Uninstall.cmd against the real registry, the
+  copy-failed-so-FLAC fallback path (hard to trigger).
 
 ## Next
-- Run Install.cmd by hand once to update the installed copy (the installed one is still 0.1.0).
+- Decide on About / update check / What's new for a 1.1.0.

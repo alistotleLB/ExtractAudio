@@ -352,7 +352,7 @@ if ($videos.Count -eq 0) { exit 1 }
 
 $ffmpeg = Find-FFmpeg
 if (-not $ffmpeg) {
-    Show-Problem 'FFmpeg is missing' ("Extract Audio needs FFmpeg to work. Run Install.cmd again to put it back, " +
+    Show-Problem 'FFmpeg is missing' ("Extract Audio needs FFmpeg to work. Install Extract Audio again to put it back, " +
         'or install it with: winget install Gyan.FFmpeg') @() $null
     exit 1
 }

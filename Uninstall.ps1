@@ -1,4 +1,6 @@
 # Removes the "Extract Audio" right-click menu and its files.
+#   -KeepFiles: only removes the menu; the setup program's uninstaller then removes the files.
+param([switch]$KeepFiles)
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'MenuRegistry.ps1')
@@ -6,6 +8,10 @@ $InstallDir = Join-Path $env:LOCALAPPDATA 'ExtractAudioMenu'
 
 # The menu is removed from every file type it is on, not only today's list
 $types = @(Remove-ExtractAudioRegistry)
+if ($KeepFiles) {
+    Write-Host "The menu was removed from $($types.Count) file type(s)."
+    exit 0
+}
 
 $leftOver = @()
 if (Test-Path -LiteralPath $InstallDir) {
