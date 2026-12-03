@@ -1,0 +1,37 @@
+EXTRACT AUDIO - right-click menu for Windows
+=============================================
+
+What it does
+------------
+Right-click a video file > Extract Audio > pick a format. The audio is saved
+as a separate file in the same folder, with the same name as the video.
+A notification appears when it is done (click it to show the file).
+
+  Original quality  Copies the audio stream untouched. Instant, no quality loss.
+                    File type follows the source (AAC -> .m4a, MP3 -> .mp3,
+                    PCM -> .wav, AC3 -> .ac3, etc.).
+  MP3               Encodes to MP3, 320 kbps.
+  WAV               Encodes to 24-bit WAV, good for editing.
+
+Install
+-------
+1. Unzip this folder anywhere.
+2. Double-click Install.cmd.
+   - No admin rights needed; it installs for your user only.
+   - If FFmpeg is not on your PC, it offers to install it via winget.
+3. Right-click any video. On Windows 11 click "Show more options"
+   (or press Shift+F10) to see the classic menu where it lives.
+
+Uninstall
+---------
+Double-click Uninstall.cmd. FFmpeg itself is not removed.
+
+Notes
+-----
+- Only the first audio track is extracted.
+- An existing file is never overwritten; you get "name (1).m4a" instead.
+- Selecting several videos and using the menu processes each one.
+- Supported: mp4 mkv mov avi wmv flv webm m4v mts m2ts mxf ts 3gp mpg mpeg vob.
+  Edit the $Extensions list at the top of Install.ps1 to change that, then
+  run Install.cmd again.
+- Files are installed to %LOCALAPPDATA%\ExtractAudioMenu.
